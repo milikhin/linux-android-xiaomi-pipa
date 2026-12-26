@@ -1131,6 +1131,34 @@ static void apparmor_sock_graft(struct sock *sk, struct socket *parent)
 		ctx->label = aa_get_current_label();
 }
 
+/**
+ * apparmor_unix_stream_connect - record the peer labels of a unix connection
+ * @sk: connecting socket
+ * @peer_sk: listening socket
+ * @newsk: socket the listener will get from accept()
+ *
+ * Without this, SO_PEERSEC on unix sockets always fails with ENOPROTOOPT, so
+ * D-Bus can not tell its clients which app is on the other end. No access
+ * checks are made here.
+ *
+ * Called with the unix_state_lock of @sk and @peer_sk held.
+ */
+static int apparmor_unix_stream_connect(struct sock *sk, struct sock *peer_sk,
+					struct sock *newsk)
+{
+	struct aa_sk_ctx *sk_ctx = SK_CTX(sk);
+	struct aa_sk_ctx *peer_ctx = SK_CTX(peer_sk);
+	struct aa_sk_ctx *new_ctx = SK_CTX(newsk);
+
+	aa_put_label(new_ctx->peer);
+	new_ctx->peer = aa_get_label(sk_ctx->label);
+
+	aa_put_label(sk_ctx->peer);
+	sk_ctx->peer = aa_get_label(peer_ctx->label);
+
+	return 0;
+}
+
 static int apparmor_inet_conn_request(struct sock *sk, struct sk_buff *skb,
 				      struct request_sock *req)
 {
@@ -1189,6 +1217,8 @@ static struct security_hook_list apparmor_hooks[] __lsm_ro_after_init = {
 	LSM_HOOK_INIT(sk_alloc_security, apparmor_sk_alloc_security),
 	LSM_HOOK_INIT(sk_free_security, apparmor_sk_free_security),
 	LSM_HOOK_INIT(sk_clone_security, apparmor_sk_clone_security),
+
+	LSM_HOOK_INIT(unix_stream_connect, apparmor_unix_stream_connect),
 
 	LSM_HOOK_INIT(socket_create, apparmor_socket_create),
 	LSM_HOOK_INIT(socket_post_create, apparmor_socket_post_create),
